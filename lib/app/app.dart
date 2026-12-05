@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../core/constants/app_constants.dart';
 import '../core/di/injection.dart';
+import '../core/firebase/app_update.dart';
 import '../core/media/photo_service.dart';
 import '../core/router/app_router.dart';
 import '../core/router/app_routes.dart';
@@ -38,6 +39,8 @@ class _TslFacilityManagerAppState extends State<TslFacilityManagerApp> {
   );
 
   StreamSubscription<void>? _pushTaps;
+  late final Stream<bool> _updateRequired = sl<AppUpdateCheck>()
+      .watchUpdateRequired();
 
   @override
   void initState() {
@@ -99,10 +102,15 @@ class _TslFacilityManagerAppState extends State<TslFacilityManagerApp> {
         routerConfig: _router,
         // Tapping outside a field closes the keyboard. Multi-line fields have
         // no other way to dismiss it on iOS.
-        builder: (context, child) => GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-          child: child,
+        builder: (context, child) => StreamBuilder<bool>(
+          stream: _updateRequired,
+          builder: (context, update) => update.data == true
+              ? const UpdateRequiredScreen()
+              : GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+                  child: child,
+                ),
         ),
       ),
     );

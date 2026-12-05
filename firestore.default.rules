@@ -113,11 +113,16 @@ service cloud.firestore {
       // Their own record. Sign-up and deletion go through Cloud Functions.
       allow get: if signedIn() && request.auth.uid == clientId && isClient();
       allow list, create, delete: if false;
-      // Clients may correct their own name and phone.
+      // Clients may correct their own name and phone, and choose the
+      // facility the app starts on (app fields the dashboard doesn't use).
       allow update: if signedIn() && request.auth.uid == clientId && isClient()
-        && changedKeys().hasOnly(['contactName', 'clientPhone', 'updatedAt'])
+        && changedKeys().hasOnly(['contactName', 'clientPhone', 'updatedAt',
+                                  'appLocationId', 'appLocationName'])
         && text(incoming().contactName, 1, 100)
         && text(incoming().clientPhone, 0, 20)
+        && (!('appLocationId' in changedKeys())
+          || exists(path('location', incoming().appLocationId)))
+        && text(incoming().get('appLocationName', ''), 0, 200)
         && incoming().updatedAt == request.time;
     }
 

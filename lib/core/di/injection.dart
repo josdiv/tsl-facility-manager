@@ -1,5 +1,6 @@
 import 'package:get_it/get_it.dart';
 
+import '../firebase/app_update.dart';
 import '../media/photo_service.dart';
 
 import '../../features/attendance/data/firebase_attendance_repository.dart';
@@ -36,17 +37,10 @@ void configureDependencies({bool useFirebase = false}) {
   if (useFirebase) {
     sl
       ..registerLazySingleton<PhotoService>(FirebasePhotoService.new)
-      ..registerLazySingleton(
+      ..registerLazySingleton<WorkOrderRepository>(
         () => FirestoreWorkOrderRepository(photos: sl(), location: sl()),
       )
-      ..registerLazySingleton<WorkOrderRepository>(
-        sl<FirestoreWorkOrderRepository>,
-      )
-      ..registerLazySingleton<ChatRepository>(
-        () => FirestoreChatRepository(
-          workOrderDocId: sl<FirestoreWorkOrderRepository>().docIdFor,
-        ),
-      )
+      ..registerLazySingleton<ChatRepository>(FirestoreChatRepository.new)
       ..registerLazySingleton<AttendanceRepository>(
         FirebaseAttendanceRepository.new,
       )
@@ -57,14 +51,12 @@ void configureDependencies({bool useFirebase = false}) {
         FirestoreNotificationRepository.new,
       )
       ..registerLazySingleton<PushService>(FcmPushService.new)
-      ..registerLazySingleton<PartsRepository>(
-        () => FirestorePartsRepository(
-          workOrderDocId: sl<FirestoreWorkOrderRepository>().docIdFor,
-        ),
-      );
+      ..registerLazySingleton<PartsRepository>(FirestorePartsRepository.new)
+      ..registerLazySingleton<AppUpdateCheck>(FirestoreAppUpdateCheck.new);
   } else {
     sl
       ..registerLazySingleton<PhotoService>(SamplePhotoService.new)
+      ..registerLazySingleton<AppUpdateCheck>(NoAppUpdateCheck.new)
       ..registerLazySingleton(InMemoryWorkOrderRepository.new)
       ..registerLazySingleton<WorkOrderRepository>(
         sl<InMemoryWorkOrderRepository>,

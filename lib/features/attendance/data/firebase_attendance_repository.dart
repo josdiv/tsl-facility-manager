@@ -1,12 +1,14 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
+import '../../../core/firebase/dashboard_format.dart';
 import '../../../core/firebase/firebase_env.dart';
 import '../../profile/domain/user_profile.dart';
 import '../domain/attendance.dart';
 
-/// Shifts in `attendance`, written only by the clockIn and clockOut Cloud
-/// Functions, which check the distance on the server.
+/// Shifts in the dashboard's `attendance` records, written only by the
+/// app-clockIn and app-clockOut Cloud Functions, which check the distance on
+/// the server.
 class FirebaseAttendanceRepository implements AttendanceRepository {
   FirebaseAttendanceRepository({
     FirebaseFirestore? firestore,
@@ -20,31 +22,32 @@ class FirebaseAttendanceRepository implements AttendanceRepository {
   @override
   Stream<DateTime?> watchShift(UserProfile user) => _db
       .collection('attendance')
-      .where('userId', isEqualTo: user.uid)
-      .where('status', isEqualTo: 'clocked_in')
+      .where('staffId', isEqualTo: user.uid)
+      .where('status', isEqualTo: 'Clocked In')
       .limit(1)
       .snapshots()
       .map((snap) {
         if (snap.docs.isEmpty) return null;
-        final at = snap.docs.first.data()['clockInAt'] as Timestamp?;
-        // Just written and waiting for the server's time.
-        return at?.toDate() ?? DateTime.now();
+        final d = snap.docs.first.data();
+        return momentOf(d['clockInAt']) ??
+            lagosDateTime(d['clockInDate'], d['clockInTime']) ??
+            DateTime.now();
       });
 
   @override
   Future<Site?> siteFor(UserProfile user) async {
     final id = user.locationId;
     if (id == null) return null;
-    final data = (await _db.doc('locations/$id').get()).data();
+    final data = (await _db.doc('location/$id').get()).data();
     if (data == null) return null;
-    final geo = data['geo'] as GeoPoint?;
+    final site = siteOf(data);
     return Site(
       id: id,
-      name: data['name'] as String? ?? '',
-      address: data['address'] as String? ?? '',
-      latitude: geo?.latitude,
-      longitude: geo?.longitude,
-      radiusM: (data['radiusM'] as num?)?.toDouble() ?? 100,
+      name: textOf(data['name']) ?? '',
+      address: textOf(data['address']) ?? '',
+      latitude: site?.latitude,
+      longitude: site?.longitude,
+      radiusM: site?.radiusM ?? 100,
     );
   }
 
@@ -65,7 +68,7 @@ class FirebaseAttendanceRepository implements AttendanceRepository {
 
   Future<void> _call(String name, Map<String, Object> data) async {
     try {
-      await _functions.httpsCallable(name).call<Object?>(data);
+      await appCallable(name, functions: _functions).call<Object?>(data);
     } on FirebaseFunctionsException catch (e) {
       final details = e.details is Map ? e.details as Map : const {};
       throw AttendanceFailure(switch (e.message) {

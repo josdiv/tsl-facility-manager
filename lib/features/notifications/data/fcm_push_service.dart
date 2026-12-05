@@ -11,7 +11,7 @@ import '../../profile/domain/user_profile.dart';
 import '../domain/notifications.dart';
 
 /// Firebase Cloud Messaging. Cloud Functions send notification messages
-/// (functions/src/push.ts), which the phone shows itself while the app is in
+/// (functions/src/app/notify.ts), which the phone shows itself while the app is in
 /// the background or closed; this side registers the device and shows
 /// messages that arrive while the app is open.
 class FcmPushService implements PushService {
@@ -101,7 +101,7 @@ class FcmPushService implements PushService {
     if (uid == null || token == null) return;
     // Best effort: this device should stop getting this person's pushes.
     try {
-      await _db.doc('users/$uid/fcmTokens/$token').delete();
+      await _db.doc('app_devices/$uid/tokens/$token').delete();
     } on Object catch (e) {
       debugPrint('Push token not removed: $e');
     }
@@ -112,7 +112,7 @@ class FcmPushService implements PushService {
     if (uid == null) return;
     _token = token;
     try {
-      await _db.doc('users/$uid/fcmTokens/$token').set({
+      await _db.doc('app_devices/$uid/tokens/$token').set({
         'platform': Platform.isIOS ? 'ios' : 'android',
         'createdAt': FieldValue.serverTimestamp(),
       });

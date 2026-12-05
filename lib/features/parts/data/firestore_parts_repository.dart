@@ -1,47 +1,29 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../../core/firebase/dashboard_format.dart';
 import '../../../core/firebase/firebase_env.dart';
 import '../../profile/domain/user_profile.dart';
 import '../domain/requisition.dart';
 
-/// Requests in `requisitions` and stock in `inventory`. The server numbers
-/// requests; approval (and the stock change) goes through actionRequisition.
+/// Parts requests in the dashboard's `requisition` records, and stock in its
+/// `inventory`. The app creates requests (checked field by field by the
+/// security rules); approving, rejecting and changing the stock happen in the
+/// dashboard.
 class FirestorePartsRepository implements PartsRepository {
-  FirestorePartsRepository({
-    required String? Function(String ref) workOrderDocId,
-    FirebaseFirestore? firestore,
-  }) : _docIdFor = workOrderDocId,
-       _db = firestore ?? appFirestore();
+  FirestorePartsRepository({FirebaseFirestore? firestore})
+    : _db = firestore ?? appFirestore();
 
-  final String? Function(String ref) _docIdFor;
   final FirebaseFirestore _db;
 
   @override
   Stream<List<Requisition>> watchRequests(UserProfile user) => _db
-      .collection('requisitions')
-      .where('requestedById', isEqualTo: user.uid)
-      .orderBy('requestedAt', descending: true)
+      .collection('requisition')
+      .where('requestBy', isEqualTo: user.uid)
       .snapshots()
       .map(
-        (snap) => [
-          for (final doc in snap.docs)
-            Requisition(
-              ref: doc.data()['ref'] as String? ?? '',
-              itemName: doc.data()['itemName'] as String? ?? '',
-              quantity: (doc.data()['quantity'] as num?)?.toInt() ?? 0,
-              reason: doc.data()['reason'] as String? ?? '',
-              workOrderId: doc.data()['workOrderRef'] as String?,
-              requestedAt:
-                  (doc.data()['requestedAt'] as Timestamp?)?.toDate() ??
-                  DateTime.now(),
-              status: switch (doc.data()['status']) {
-                'approved' => RequisitionStatus.approved,
-                'rejected' => RequisitionStatus.rejected,
-                _ => RequisitionStatus.pending,
-              },
-              rejectionReason: doc.data()['rejectionReason'] as String?,
-            ),
-        ],
+        (snap) =>
+            [for (final doc in snap.docs) requisitionFrom(doc.id, doc.data())]
+              ..sort((a, b) => b.requestedAt.compareTo(a.requestedAt)),
       );
 
   @override
@@ -52,11 +34,11 @@ class FirestorePartsRepository implements PartsRepository {
       .map(
         (snap) => [
           for (final doc in snap.docs)
-            if (doc.data()['status'] != 'inactive')
+            if (isActiveRecord(doc.data()['status']))
               StockItem(
                 id: doc.id,
-                name: doc.data()['itemName'] as String? ?? '',
-                quantity: (doc.data()['quantity'] as num?)?.toInt() ?? 0,
+                name: textOf(doc.data()['itemName']) ?? doc.id,
+                quantity: numberOf(doc.data()['quantity'])?.toInt() ?? 0,
                 locationId: locationId,
               ),
         ]..sort((a, b) => a.name.compareTo(b.name)),
@@ -71,25 +53,26 @@ class FirestorePartsRepository implements PartsRepository {
     String? workOrderId,
   }) async {
     final now = FieldValue.serverTimestamp();
-    final workOrderDocId = workOrderId == null ? null : _docIdFor(workOrderId);
+    final id =
+        'REQ-APP-${_db.collection('requisition').doc().id.substring(0, 10).toUpperCase()}';
     try {
-      await _db.collection('requisitions').add({
-        'type': 'out',
+      await _db.doc('requisition/$id').set({
+        'requisitionId': id,
         'inventoryId': item.id,
         'itemName': item.name,
         'locationId': item.locationId,
-        'workOrderId': workOrderDocId,
-        'workOrderRef': workOrderDocId == null ? null : workOrderId,
+        'workOrderId': workOrderId,
         'quantity': quantity,
         'reason': reason,
-        'requestedById': user.uid,
-        'requestedByName': user.name,
-        'requestedAt': now,
-        'status': 'pending',
+        'requestBy': user.uid,
+        'requestDate': now,
+        'requisitionType': 'Out',
+        'status': 'Pending',
+        'actionBy': null,
+        'actionDate': null,
         'createdAt': now,
         'createdBy': user.uid,
-        'updatedAt': now,
-        'updatedBy': user.uid,
+        'source': 'app',
       });
     } on FirebaseException {
       throw const PartsFailure(
@@ -98,3 +81,20 @@ class FirestorePartsRepository implements PartsRepository {
     }
   }
 }
+
+/// A parts request from its `requisition` record.
+Requisition requisitionFrom(String id, Map<String, dynamic> d) => Requisition(
+  ref: textOf(d['requisitionId']) ?? id,
+  itemName: textOf(d['itemName']) ?? '',
+  quantity: numberOf(d['quantity'])?.toInt() ?? 0,
+  reason: textOf(d['reason']) ?? '',
+  workOrderId: textOf(d['workOrderId']),
+  requestedAt:
+      momentOf(d['requestDate']) ?? momentOf(d['createdAt']) ?? DateTime.now(),
+  status: switch (wordOf(d['status'])) {
+    'approved' => RequisitionStatus.approved,
+    'rejected' || 'declined' => RequisitionStatus.rejected,
+    _ => RequisitionStatus.pending,
+  },
+  rejectionReason: textOf(d['rejectionReason']),
+);

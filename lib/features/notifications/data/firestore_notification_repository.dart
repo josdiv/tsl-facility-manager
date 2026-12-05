@@ -4,7 +4,7 @@ import '../../../core/firebase/firebase_env.dart';
 import '../../profile/domain/user_profile.dart';
 import '../domain/notifications.dart';
 
-/// `users/{uid}/notifications`, written by Cloud Functions. The app can only
+/// `app_notifications/{uid}/items`, written by Cloud Functions. The app can only
 /// mark them read.
 class FirestoreNotificationRepository implements NotificationRepository {
   FirestoreNotificationRepository({FirebaseFirestore? firestore})
@@ -14,7 +14,7 @@ class FirestoreNotificationRepository implements NotificationRepository {
 
   @override
   Stream<List<Notice>> watch(UserProfile user) => _db
-      .collection('users/${user.uid}/notifications')
+      .collection('app_notifications/${user.uid}/items')
       .orderBy('createdAt', descending: true)
       .limit(100)
       .snapshots()
@@ -26,7 +26,9 @@ class FirestoreNotificationRepository implements NotificationRepository {
               kind: NoticeKind.fromCode(doc.data()['kind'] as String?),
               title: doc.data()['title'] as String? ?? '',
               body: doc.data()['body'] as String? ?? '',
-              workOrderId: doc.data()['workOrderRef'] as String?,
+              workOrderId:
+                  doc.data()['workOrderId'] as String? ??
+                  doc.data()['workOrderRef'] as String?,
               createdAt:
                   (doc.data()['createdAt'] as Timestamp?)?.toDate() ??
                   DateTime.now(),
@@ -37,6 +39,6 @@ class FirestoreNotificationRepository implements NotificationRepository {
 
   @override
   Future<void> markRead(UserProfile user, Notice notice) => _db
-      .doc('users/${user.uid}/notifications/${notice.id}')
+      .doc('app_notifications/${user.uid}/items/${notice.id}')
       .update({'readAt': FieldValue.serverTimestamp()});
 }

@@ -8,8 +8,9 @@ import 'package:firebase_storage/firebase_storage.dart';
 ///
 ///   flutter run --dart-define=USE_EMULATORS=true
 ///
-/// The app's data lives in its own Firestore database, separate from the
-/// `(default)` database the admin dashboard has been prototyping in.
+/// The app works in the admin dashboard's own Firestore database,
+/// `(default)`, in the dashboard's collections and formats
+/// (docs/default-db-migration-plan.md).
 abstract final class FirebaseEnv {
   /// Talk to the Firebase emulators on the development machine instead of the
   /// live project. On a USB-connected Android phone, run
@@ -30,7 +31,7 @@ abstract final class FirebaseEnv {
 
   static const databaseId = String.fromEnvironment(
     'FIRESTORE_DATABASE',
-    defaultValue: 'tsl-app',
+    defaultValue: '(default)',
   );
 
   /// Cloud Functions region. Same as the Firestore location's main region.
@@ -42,7 +43,7 @@ abstract final class FirebaseEnv {
   static const functionsPort = 5001;
 }
 
-/// The app's Firestore database.
+/// The dashboard's Firestore database, which the app shares.
 FirebaseFirestore appFirestore() => FirebaseFirestore.instanceFor(
   app: Firebase.app(),
   databaseId: FirebaseEnv.databaseId,
@@ -50,6 +51,11 @@ FirebaseFirestore appFirestore() => FirebaseFirestore.instanceFor(
 
 FirebaseFunctions appFunctions() =>
     FirebaseFunctions.instanceFor(region: FirebaseEnv.functionsRegion);
+
+/// The app's Cloud Functions are grouped under `app` (functions/src/app), so
+/// `reportIssue` is deployed as `app-reportIssue`.
+HttpsCallable appCallable(String name, {FirebaseFunctions? functions}) =>
+    (functions ?? appFunctions()).httpsCallable('app-$name');
 
 /// Points every Firebase service at the local emulators when
 /// [FirebaseEnv.useEmulators] is set. Call once, right after

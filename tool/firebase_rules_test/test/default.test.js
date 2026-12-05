@@ -163,6 +163,12 @@ describe('client records', () => {
     await assertFails(updateDoc(doc(db, `client/${NGOZI}`), { contactName: 'X', clientPhone: '1', updatedAt: serverTimestamp() }));
   });
 
+  it('lets a client choose the facility the app starts on, if it exists', async () => {
+    const db = as(DANIEL);
+    await assertSucceeds(updateDoc(doc(db, `client/${DANIEL}`), { contactName: 'Dan', clientPhone: '0809', appLocationId: 'loc_cedar', appLocationName: 'Cedar Court', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db, `client/${DANIEL}`), { contactName: 'Dan', clientPhone: '0809', appLocationId: 'loc_nowhere', appLocationName: 'Nowhere', updatedAt: serverTimestamp() }));
+  });
+
   it('leaves sign-up and deletion to Cloud Functions', async () => {
     await assertFails(setDoc(doc(as(NOBODY), `client/${NOBODY}`), { clientID: NOBODY, clientName: 'Me' }));
     await assertFails(deleteDoc(doc(as(DANIEL), `client/${DANIEL}`)));

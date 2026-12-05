@@ -1,3 +1,4 @@
+import '../../../core/firebase/dashboard_format.dart';
 import '../../../core/firebase/firebase_env.dart';
 import '../../../core/session/app_role.dart';
 import '../../../core/utils/streams.dart';
@@ -12,7 +13,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
-/// Sign-in with Firebase Auth. Profiles come from `users/{uid}`.
+/// Sign-in with Firebase Auth. A sign-in ID is a dashboard ID: staff and
+/// supervisors (`staff_…`) have their public profile in `app_profiles`,
+/// clients (`client_…`) their `client` record.
 class FirebaseAuthRepository implements AuthRepository {
   FirebaseAuthRepository({
     FirebaseAuth? auth,
@@ -26,20 +29,40 @@ class FirebaseAuthRepository implements AuthRepository {
   final FirebaseFirestore _db;
   final FirebaseFunctions _functions;
 
-  DocumentReference<Map<String, dynamic>> _userDoc(String uid) =>
-      _db.doc('users/$uid');
+  DocumentReference<Map<String, dynamic>> _profileDoc(String uid) =>
+      _db.doc('app_profiles/$uid');
+
+  DocumentReference<Map<String, dynamic>> _clientDoc(String uid) =>
+      _db.doc('client/$uid');
 
   @override
   Stream<UserProfile?> watchUser() => _auth.authStateChanges().switchMap(
     (user) => user == null
         ? Stream<UserProfile?>.value(null)
-        : _userDoc(user.uid).snapshots().map((snap) {
-            final profile = profileFromDoc(snap);
-            // Deactivated, or an account type the app doesn't serve.
+        : _watchProfile(user).map((profile) {
+            // Deactivated, deleted, or an account type the app doesn't
+            // serve.
             if (profile == null) unawaited(_auth.signOut());
             return profile;
           }),
   );
+
+  /// Staff first; anyone without a staff profile is looked up as a client.
+  /// A deactivated profile can't be read at all, which counts as none.
+  Stream<UserProfile?> _watchProfile(User user) => _profileDoc(user.uid)
+      .snapshots()
+      .switchMap(
+        (snap) => snap.exists
+            ? Stream.value(staffProfileFrom(snap.id, snap.data(), user.email))
+            : _clientDoc(user.uid)
+                  .snapshots()
+                  .map((client) => clientProfileFrom(client.id, client.data())),
+      )
+      .transform(
+        StreamTransformer.fromHandlers(
+          handleError: (error, _, sink) => sink.add(null),
+        ),
+      );
 
   @override
   Future<void> signInWithPassword(String email, String password) async {
@@ -48,8 +71,14 @@ class FirebaseAuthRepository implements AuthRepository {
         email: email.trim().toLowerCase(),
         password: password,
       );
-      final profile = profileFromDoc(await _userDoc(result.user!.uid).get());
-      if (profile == null || profile.role == AppRole.client) {
+      UserProfile? profile;
+      try {
+        final snap = await _profileDoc(result.user!.uid).get();
+        profile = staffProfileFrom(snap.id, snap.data(), result.user!.email);
+      } on FirebaseException {
+        profile = null; // A deactivated profile can't be read.
+      }
+      if (profile == null) {
         await _auth.signOut();
         throw const AuthFailure(
           'This account can’t sign in here. Contact your administrator.',
@@ -80,7 +109,7 @@ class FirebaseAuthRepository implements AuthRepository {
   Future<bool> clientSignupAllowed() async {
     if (defaultTargetPlatform != TargetPlatform.iOS) return true;
     try {
-      final settings = await _db.doc('settings/public').get();
+      final settings = await _db.doc('app_settings/public').get();
       return settings.data()?['clientSignupOnIos'] != false;
     } on FirebaseException {
       return true; // Offline: let the server decide.
@@ -133,6 +162,9 @@ class FirebaseAuthRepository implements AuthRepository {
     await _auth.signOut();
   }
 
+  /// Clients correct their own name and phone, and choose their facility
+  /// (kept on their `client` record for the app). Staff details are kept in
+  /// the dashboard.
   @override
   Future<void> updateProfile({
     required String name,
@@ -141,14 +173,22 @@ class FirebaseAuthRepository implements AuthRepository {
   }) async {
     final uid = _auth.currentUser?.uid;
     if (uid == null) throw const AuthFailure('Please sign in again.');
+    final isClient = await _clientDoc(uid)
+        .get()
+        .then((snap) => snap.exists, onError: (Object _) => false);
+    if (!isClient) {
+      throw const AuthFailure(
+        'Your name and phone are kept by your administrator. Ask them to '
+        'change them.',
+      );
+    }
     try {
-      await _userDoc(uid).update({
-        'name': name.trim(),
-        'phone': phone.trim().isEmpty ? null : phone.trim(),
-        'locationId': ?facility?.id,
-        'locationName': ?facility?.name,
+      await _clientDoc(uid).update({
+        'contactName': name.trim(),
+        'clientPhone': phone.trim(),
+        'appLocationId': ?facility?.id,
+        'appLocationName': ?facility?.name,
         'updatedAt': FieldValue.serverTimestamp(),
-        'updatedBy': uid,
       });
     } on FirebaseException {
       throw const AuthFailure('Your changes couldn’t be saved. Try again.');
@@ -159,23 +199,21 @@ class FirebaseAuthRepository implements AuthRepository {
   Future<List<Facility>> facilityOptions() async {
     final uid = _auth.currentUser?.uid;
     if (uid == null) return const [];
-    final snap = await _db
-        .collection('locations')
-        .where('status', isEqualTo: 'active')
-        .get();
+    final snap = await _db.collection('location').get();
     final hidden = await _reviewOnlyFacilities(uid);
     return [
       for (final doc in snap.docs)
-        if (!hidden.contains(doc.id)) _facility(doc.id, doc.data()),
+        if (isActiveRecord(doc.data()['status']) && !hidden.contains(doc.id))
+          facilityFrom(doc.id, doc.data()),
     ]..sort((a, b) => a.name.compareTo(b.name));
   }
 
-  /// The App Review demo facility (settings/public.reviewFacilityIds) is
+  /// The App Review demo facility (app_settings/public.reviewFacilityIds) is
   /// kept for every store review but shown only to the review accounts
   /// (reviewAccountIds). Returns the IDs to hide from [uid].
   Future<Set<String>> _reviewOnlyFacilities(String uid) async {
     try {
-      final settings = (await _db.doc('settings/public').get()).data();
+      final settings = (await _db.doc('app_settings/public').get()).data();
       final reviewers = List<String>.from(
         settings?['reviewAccountIds'] as List? ?? const [],
       );
@@ -190,23 +228,15 @@ class FirebaseAuthRepository implements AuthRepository {
     }
   }
 
-  static Facility _facility(String id, Map<String, dynamic> data) {
-    final geo = data['geo'] as GeoPoint?;
-    return Facility(
-      id,
-      data['name'] as String? ?? id,
-      latitude: geo?.latitude,
-      longitude: geo?.longitude,
-      radiusM: (data['radiusM'] as num?)?.toDouble() ?? 100,
-    );
-  }
-
   Future<Map<String, dynamic>> _call(
     String name,
     Map<String, dynamic> data,
   ) async {
     try {
-      final result = await _functions.httpsCallable(name).call<Object?>(data);
+      final result = await appCallable(
+        name,
+        functions: _functions,
+      ).call<Object?>(data);
       return Map<String, dynamic>.from(result.data as Map? ?? {});
     } on FirebaseFunctionsException catch (e) {
       final message = e.message ?? '';
@@ -240,28 +270,58 @@ class FirebaseAuthRepository implements AuthRepository {
   };
 }
 
-/// Maps `users/{uid}` to a profile. Null for missing, inactive or admin
-/// accounts, which can't use the mobile app.
-UserProfile? profileFromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-  final data = doc.data();
+/// A facility from its `location` record.
+Facility facilityFrom(String id, Map<String, dynamic> data) {
+  final site = siteOf(data);
+  return Facility(
+    id,
+    textOf(data['name']) ?? id,
+    latitude: site?.latitude,
+    longitude: site?.longitude,
+    radiusM: site?.radiusM ?? 100,
+  );
+}
+
+/// A staff member or supervisor from their `app_profiles` record. Null when
+/// missing or inactive. Their email is their sign-in email; their phone stays
+/// in the dashboard.
+UserProfile? staffProfileFrom(
+  String uid,
+  Map<String, dynamic>? data,
+  String? email,
+) {
   if (data == null || data['status'] != 'active') return null;
   final role = switch (data['role']) {
-    'client' => AppRole.client,
     'staff' => AppRole.staff,
     'supervisor' => AppRole.supervisor,
     _ => null,
   };
   if (role == null) return null;
   return UserProfile(
-    uid: doc.id,
+    uid: uid,
     role: role,
     name: data['name'] as String? ?? '',
-    phone: data['phone'] as String? ?? '',
-    email: data['email'] as String? ?? '',
+    phone: '',
+    email: email ?? '',
     facility: data['locationName'] as String? ?? '',
-    locationId: data['locationId'] as String?,
-    companyId: data['companyId'] as String?,
-    companyName: data['companyName'] as String?,
-    designation: data['designation'] as String?,
+    locationId: textOf(data['locationId']),
+    designation: textOf(data['designation']),
+  );
+}
+
+/// A client from their `client` record. Null when there is none.
+UserProfile? clientProfileFrom(String uid, Map<String, dynamic>? data) {
+  if (data == null) return null;
+  final company = textOf(data['clientName']);
+  return UserProfile(
+    uid: uid,
+    role: AppRole.client,
+    name: textOf(data['contactName']) ?? company ?? '',
+    phone: textOf(data['clientPhone']) ?? '',
+    email: textOf(data['clientEmail']) ?? '',
+    facility: textOf(data['appLocationName']) ?? '',
+    locationId: textOf(data['appLocationId']),
+    companyId: uid,
+    companyName: company,
   );
 }
