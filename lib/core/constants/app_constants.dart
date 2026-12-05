@@ -3,5 +3,5 @@ abstract final class AppConstants {
 
   /// The version name in pubspec.yaml, for the minimum-version check. A test
   /// keeps them the same.
-  static const String version = '1.0.2';
+  static const String version = '1.1.0';
 }

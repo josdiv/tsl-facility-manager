@@ -1,0 +1,1 @@
+Jobs, attendance and parts requests now come straight from Thick Services' office system, so the app and the office always see the same, up-to-date information. A job's history now includes updates made by the office. Staff and supervisor details are kept by your administrator. From this version on, the app will let you know when an update is needed.
