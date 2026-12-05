@@ -24,7 +24,7 @@ When it's done:
 
 | Dashboard collection | Replaces the app's | The app reads | The app writes |
 |---|---|---|---|
-| `staff` | `users` (staff, supervisors) | Through `app_profiles` (see below), never directly | `onShift`, `lastLogin` |
+| `staff` | `users` (staff, supervisors) | Through `app_profiles` (see below), never directly | Nothing |
 | `client` | `users` (clients), `companies` | Own record only | Sign-up (as today), deletion |
 | `location` | `locations` | Yes | No |
 | `zone` | `zones` | Yes | No |
@@ -111,8 +111,8 @@ renamed or removed.
 
 - Read (by Cloud Functions only): `role` (`Staff`/`Supervisor`),
   `assignedFacility`, `status`, `designation`, `name`, `email`, `password`.
-- Added: `onShift` (true while clocked in). `lastLogin` is filled in at
-  sign-in.
+- The app writes nothing to `staff`. Whether someone is clocked in
+  (`onShift`) is kept on their `app_profiles` record.
 
 **`client`**
 
@@ -136,7 +136,7 @@ all starting with `app_` so the dashboard developer can ignore them:
 
 | Collection | What it holds |
 |---|---|
-| `app_profiles` | Each staff member's and supervisor's public details: name, role, designation, facility. |
+| `app_profiles` | Each staff member's and supervisor's public details: name, role, designation, facility, and whether they're clocked in |
 | `app_notifications/{person}/items` | In-app notifications |
 | `app_devices/{person}/tokens` | Phones registered for push notifications |
 | `app_email_codes` | Sign-in codes (hashed, expire in minutes) |
@@ -210,7 +210,7 @@ only remove them if you agree.
 | # | Step | Time |
 |---|---|---|
 | 1 | This plan | done |
-| 2 | Security rules for `(default)`, with tests | 1 day |
+| 2 | Security rules for `(default)`, with tests (`firestore.default.rules`, 32 tests) | done 5 Dec |
 | 3 | Cloud Functions on `(default)`: reporting, job progress, clock-in/out, parts, notifications, sign-in sync, `app_profiles` | 3–4 days |
 | 4 | App data layer on `(default)`, minimum version check | 3–4 days |
 | 5 | Phone testing with the dashboard | 1–2 days |

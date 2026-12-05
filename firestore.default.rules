@@ -1,0 +1,304 @@
+rules_version = '2';
+
+// Security rules for the dashboard's database, (default), once the app works
+// in it directly (docs/default-db-migration-plan.md). Tests:
+// tool/firebase_rules_test/test/default.test.js.
+//
+// Who can use this database:
+// - The dashboard. If it connects with a service account (server key), these
+//   rules don't apply to it. Cloud Functions use the Admin SDK and bypass
+//   them too.
+// - The app's signed-in users. A sign-in ID is a dashboard ID: staff_… for
+//   staff and supervisors, client_… for clients.
+//
+// The app never writes the dashboard's own records except through Cloud
+// Functions, apart from chat messages and parts requests, which are checked
+// field by field below.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------- Who
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function path(collection, id) {
+      return /databases/$(database)/documents/$(collection)/$(id);
+    }
+
+    // Staff and supervisors: their public profile, which a Cloud Function
+    // keeps in step with `staff` (role and status in lower case, onShift set
+    // by clock-in and clock-out). Never `staff` itself: it holds passwords.
+    function profile() {
+      return get(path('app_profiles', request.auth.uid)).data;
+    }
+
+    function isFieldTeam() {
+      return signedIn()
+        && exists(path('app_profiles', request.auth.uid))
+        && profile().status == 'active'
+        && profile().role in ['staff', 'supervisor'];
+    }
+
+    function isStaff() {
+      return isFieldTeam() && profile().role == 'staff';
+    }
+
+    function isSupervisor() {
+      return isFieldTeam() && profile().role == 'supervisor';
+    }
+
+    function myLocation() {
+      return profile().locationId;
+    }
+
+    function isFieldTeamAt(locationId) {
+      return isFieldTeam() && myLocation() == locationId;
+    }
+
+    function isSupervisorAt(locationId) {
+      return isSupervisor() && myLocation() == locationId;
+    }
+
+    function onShift() {
+      return profile().get('onShift', false) == true;
+    }
+
+    // Clients: a `client` record under their sign-in ID. Deleting the
+    // account removes it.
+    function isClient() {
+      return signedIn() && exists(path('client', request.auth.uid));
+    }
+
+    function isAppUser() {
+      return isFieldTeam() || isClient();
+    }
+
+    // ---------------------------------------------------------- Helpers
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    function text(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+
+    function wholeNumber(value, min) {
+      return value is int && value >= min;
+    }
+
+    // ------------------------------------------- Dashboard: never readable
+
+    // Dashboard logins and staff records hold password hashes, emails and
+    // phone numbers. The catch-all at the end already denies them; these
+    // say so explicitly.
+    match /admin/{id} {
+      allow read, write: if false;
+    }
+
+    match /staff/{id} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------- Clients
+
+    match /client/{clientId} {
+      // Their own record. Sign-up and deletion go through Cloud Functions.
+      allow get: if signedIn() && request.auth.uid == clientId && isClient();
+      allow list, create, delete: if false;
+      // Clients may correct their own name and phone.
+      allow update: if signedIn() && request.auth.uid == clientId && isClient()
+        && changedKeys().hasOnly(['contactName', 'clientPhone', 'updatedAt'])
+        && text(incoming().contactName, 1, 100)
+        && text(incoming().clientPhone, 0, 20)
+        && incoming().updatedAt == request.time;
+    }
+
+    // ------------------------------------------------- Reference data
+
+    // Clients see every facility; reporting checks they're standing in one.
+    match /location/{locationId} {
+      allow read: if isAppUser();
+      allow write: if false;
+    }
+
+    match /zone/{zoneId} {
+      allow read: if isAppUser();
+      allow write: if false;
+    }
+
+    // Clients pick the equipment at fault when reporting.
+    match /assets/{assetId} {
+      allow read: if isAppUser();
+      allow write: if false;
+    }
+
+    match /documents/{docId} {
+      allow read: if isFieldTeamAt(resource.data.locationId);
+      allow write: if false;
+    }
+
+    match /inventory/{itemId} {
+      allow read: if isFieldTeamAt(resource.data.locationId);
+      allow write: if false;
+    }
+
+    // The dashboard's scheduler creates SLA jobs; the app doesn't need the
+    // schedules.
+    match /sla_schedules/{id} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------- Work orders
+
+    function canReadWorkOrder(order) {
+      return (isClient() && order.get('clientId', '') == request.auth.uid)
+        || (isStaff() && order.assignedTo == request.auth.uid)
+        || (isSupervisor()
+          && (order.locationId == myLocation() || order.supervisedBy == request.auth.uid));
+    }
+
+    function workOrder(id) {
+      return get(path('work_order', id)).data;
+    }
+
+    match /work_order/{workOrderId} {
+      allow read: if canReadWorkOrder(resource.data);
+      // Reporting, assigning, starting, submitting, confirming, returning
+      // and cancelling all go through Cloud Functions, which write the
+      // dashboard's format and its history entry together.
+      allow write: if false;
+    }
+
+    // Job history. The app lists it with where('workOrderId', '==', …).
+    match /workorder_status/{statusId} {
+      allow read: if canReadWorkOrder(workOrder(resource.data.workOrderId));
+      allow write: if false;
+    }
+
+    // Job chat, in the dashboard's format plus the sender's name.
+    match /workorder_message/{msgId} {
+      allow read: if canReadWorkOrder(workOrder(resource.data.workOrderId));
+      allow create: if isAppUser()
+        && incoming().keys().hasOnly(['msgId', 'workOrderId', 'senderId', 'senderType',
+                                      'senderName', 'message', 'sendDateTime'])
+        && incoming().msgId == msgId
+        && canReadWorkOrder(workOrder(incoming().workOrderId))
+        && !(workOrder(incoming().workOrderId).status in ['Completed', 'Cancelled'])
+        && incoming().senderId == request.auth.uid
+        && incoming().senderType == (isClient() ? 'client' : profile().role)
+        && incoming().senderName is string
+        // Staff and supervisors chat only while clocked in.
+        && (isClient() || onShift())
+        && text(incoming().message, 1, 2000)
+        && incoming().sendDateTime == request.time;
+      allow update, delete: if false;
+    }
+
+    // -------------------------------------------------------- Attendance
+
+    // Clock-in and clock-out go through Cloud Functions, which check the
+    // distance from the facility.
+    match /attendance/{attendanceId} {
+      allow read: if (isFieldTeam() && resource.data.staffId == request.auth.uid)
+        || isSupervisorAt(resource.data.locationId);
+      allow write: if false;
+    }
+
+    // ------------------------------------------------- Parts requests
+
+    match /requisition/{requisitionId} {
+      allow read: if (isFieldTeam() && resource.data.requestBy == request.auth.uid)
+        || isSupervisorAt(resource.data.get('locationId', ''));
+
+      // Staff and supervisors ask for parts at their own facility,
+      // optionally for a job there. Approving, rejecting and changing the
+      // stock happen in the dashboard.
+      allow create: if isFieldTeam()
+        && incoming().keys().hasOnly([
+            'requisitionId', 'inventoryId', 'itemName', 'locationId', 'workOrderId',
+            'quantity', 'reason', 'requestBy', 'requestDate', 'requisitionType', 'status',
+            'actionBy', 'actionDate', 'createdAt', 'createdBy', 'source'])
+        && incoming().requisitionId == requisitionId
+        && incoming().requisitionType == 'Out'
+        && incoming().status == 'Pending'
+        && incoming().actionBy == null
+        && incoming().actionDate == null
+        && incoming().source == 'app'
+        && wholeNumber(incoming().quantity, 1)
+        && text(incoming().reason, 1, 1000)
+        && incoming().requestBy == request.auth.uid
+        && incoming().createdBy == request.auth.uid
+        && incoming().requestDate == request.time
+        && incoming().createdAt == request.time
+        && incoming().locationId == myLocation()
+        && get(path('inventory', incoming().inventoryId)).data.locationId == myLocation()
+        && incoming().itemName == get(path('inventory', incoming().inventoryId)).data.itemName
+        && (incoming().get('workOrderId', null) == null || (
+          canReadWorkOrder(workOrder(incoming().workOrderId))
+          && workOrder(incoming().workOrderId).locationId == myLocation()));
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------- App-only collections
+
+    // Staff and supervisors' public details (no passwords, emails or
+    // phones). Written only by Cloud Functions.
+    match /app_profiles/{uid} {
+      // Clients see the name and photo of whoever handles their job.
+      allow get: if isAppUser();
+      // Supervisors list their team with where('locationId', '==', theirs).
+      allow list: if isSupervisorAt(resource.data.locationId);
+      allow write: if false;
+    }
+
+    match /app_notifications/{uid}/items/{notificationId} {
+      allow read, delete: if signedIn() && request.auth.uid == uid && isAppUser();
+      allow update: if signedIn() && request.auth.uid == uid && isAppUser()
+        && changedKeys().hasOnly(['readAt'])
+        && incoming().readAt == request.time;
+      allow create: if false;
+    }
+
+    match /app_devices/{uid}/tokens/{token} {
+      allow read, delete: if signedIn() && request.auth.uid == uid && isAppUser();
+      allow create, update: if signedIn() && request.auth.uid == uid && isAppUser()
+        && incoming().keys().hasOnly(['platform', 'createdAt'])
+        && incoming().platform in ['android', 'ios', 'web']
+        && incoming().createdAt == request.time;
+    }
+
+    // Chat with the support team.
+    match /app_support/{uid}/messages/{messageId} {
+      allow read: if signedIn() && request.auth.uid == uid && isAppUser();
+      allow create: if signedIn() && request.auth.uid == uid && isAppUser()
+        && incoming().keys().hasOnly(['text', 'senderId', 'senderName', 'senderRole', 'sentAt'])
+        && text(incoming().text, 1, 2000)
+        && incoming().senderId == request.auth.uid
+        && incoming().senderName is string
+        && incoming().senderRole == (isClient() ? 'client' : profile().role)
+        && incoming().sentAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // App switches anyone may read: App Review access, client sign-up on
+    // iOS, the minimum app version. Changed from the console.
+    match /app_settings/public {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // app_counters, app_email_codes, app_settings/appReview and anything
+    // not listed above: server only.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
