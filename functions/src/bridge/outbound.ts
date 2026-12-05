@@ -68,6 +68,11 @@ export function toAdminWorkOrder(o: AdminDoc, reportPhotoUrls: string[]): Conver
       supervisedBy: o.supervisorId ?? '',
       dueDate: due.date ?? '',
       dueTime: due.hhmm ?? '',
+      // The client who reported it: their `client` record's id (clientID),
+      // so the dashboard can list a client's jobs. Empty for SLA jobs and
+      // jobs a supervisor raised.
+      clientId: o.clientId ?? '',
+      clientName: o.clientId ? (o.clientName ?? '') : '',
     },
     onCreate: {
       workOrderId: ref,

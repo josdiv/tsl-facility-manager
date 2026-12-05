@@ -37,6 +37,7 @@ test('an app work order in the dashboard’s format', () => {
     title: 'Leak', description: 'Under the sink', type: 'Client', priority: 'Medium',
     status: 'Pending Review', locationId: 'loc_1', assetId: '', assignedTo: 'staff_1',
     supervisedBy: 'staff_2', dueDate: '2026-11-23', dueTime: '14:05',
+    clientId: '', clientName: '',
   });
   assert.deepEqual(c.onCreate.attachments, ['https://x/1.jpg']);
   assert.equal(c.onCreate.source, 'app');
@@ -47,6 +48,16 @@ test('who raised a client work order, for the dashboard', () => {
   // A supervisor raising one has no client account.
   assert.equal(toAdminWorkOrder({ ...order, clientId: null }, []).onCreate.createdBy, 'Supervisor');
   assert.equal(toAdminWorkOrder({ ...order, type: 'sla' }, []).onCreate.createdBy, 'System');
+});
+
+test('a client’s work order names the client, for the dashboard', () => {
+  const c = toAdminWorkOrder({ ...order, clientId: 'client_1', clientName: 'Ada Obi' }, []);
+  assert.equal(c.fields.clientId, 'client_1');
+  assert.equal(c.fields.clientName, 'Ada Obi');
+  // Raised by a supervisor: no client, and not the supervisor's name.
+  const s = toAdminWorkOrder({ ...order, clientId: null, clientName: 'Sarah' }, []);
+  assert.equal(s.fields.clientId, '');
+  assert.equal(s.fields.clientName, '');
 });
 
 test('the dashboard’s work order read back for the app', () => {
