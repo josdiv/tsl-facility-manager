@@ -18,8 +18,8 @@ import '../../auth/presentation/session_cubit.dart';
 import '../domain/user_profile.dart';
 import 'profile_cubit.dart';
 
-/// Name and phone are editable for everyone. Clients choose their facility;
-/// staff and supervisors see the one their administrator assigned.
+/// Clients edit their name and phone and choose their facility. Staff and
+/// supervisors see the details their administrator keeps in the dashboard.
 class ProfilePage extends StatefulWidget {
   const ProfilePage({required this.role, super.key});
 
@@ -31,17 +31,23 @@ class ProfilePage extends StatefulWidget {
 
 class _ProfilePageState extends State<ProfilePage> {
   final _form = GlobalKey<FormState>();
-  late final UserProfile _initial = context.read<ProfileCubit>().of(
-    widget.role,
-  );
-  late final _name = TextEditingController(text: _initial.name);
-  late final _phone = TextEditingController(text: _initial.phone);
-  late String _facility = _initial.facility;
+  late final TextEditingController _name;
+  late final TextEditingController _phone;
+  late String _facility;
   late final Future<List<Facility>> _facilities = context
       .read<ProfileCubit>()
       .facilityOptions();
   var _saving = false;
   var _deleting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = context.read<ProfileCubit>().of(widget.role);
+    _name = TextEditingController(text: initial.name);
+    _phone = TextEditingController(text: initial.phone);
+    _facility = initial.facility;
+  }
 
   @override
   void dispose() {
@@ -193,17 +199,19 @@ class _ProfilePageState extends State<ProfilePage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              LabelledTextField(
-                label: 'Name',
-                controller: _name,
-                validator: (value) => requiredText(value, 'Enter your name'),
-              ),
-              LabelledTextField(
-                label: 'Phone',
-                controller: _phone,
-                keyboardType: TextInputType.phone,
-                validator: phoneText,
-              ),
+              if (canEditDetails(widget.role)) ...[
+                LabelledTextField(
+                  label: 'Name',
+                  controller: _name,
+                  validator: (value) => requiredText(value, 'Enter your name'),
+                ),
+                LabelledTextField(
+                  label: 'Phone',
+                  controller: _phone,
+                  keyboardType: TextInputType.phone,
+                  validator: phoneText,
+                ),
+              ],
               AppCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -217,7 +225,8 @@ class _ProfilePageState extends State<ProfilePage> {
                       KeyValueRow('Facility', profile.facility, divider: false),
                       const SizedBox(height: 8),
                       Text(
-                        'Your facility is assigned by your administrator.',
+                        'Your details and facility are kept by your '
+                        'administrator.',
                         style: text.bodySmall,
                       ),
                     ],
@@ -241,10 +250,11 @@ class _ProfilePageState extends State<ProfilePage> {
                     );
                   },
                 ),
-              FilledButton(
-                onPressed: _saving ? null : _save,
-                child: const Text('Save changes'),
-              ),
+              if (canEditDetails(widget.role))
+                FilledButton(
+                  onPressed: _saving ? null : _save,
+                  child: const Text('Save changes'),
+                ),
             ],
           ),
         ),

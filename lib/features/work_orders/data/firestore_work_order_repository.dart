@@ -413,10 +413,12 @@ WorkOrder? workOrderFromDoc(String id, Map<String, dynamic>? d) {
         DateTime.now(),
     submittedBy:
         clientName ??
+        textOf(d['reportedByName']) ??
         (sla
             ? 'SLA schedule'
-            : wordOf(d['createdBy']) == 'supervisor'
-            ? textOf(d['reportedByName']) ?? 'Supervisor'
+            // Raised in the app without a client: by the supervisor.
+            : wordOf(d['source']) == 'app' && textOf(d['clientId']) == null
+            ? textOf(d['supervisorName']) ?? 'Supervisor'
             : 'Admin dashboard'),
     submittedById: textOf(d['clientId']),
     assignee: textOf(d['assignedToName']),

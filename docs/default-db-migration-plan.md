@@ -195,7 +195,11 @@ make people update.
 3. Submit 1.1.0 to both stores. **The bridge keeps running during review**,
    so 1.0.2 keeps working.
 4. Once both stores have approved it, switch the bridge off. Anyone still on
-   1.0.2 then sees old data until they update.
+   1.0.2 then sees old data until they update. At the same moment, set
+   `app_counters/workOrders.next` to `tsl-app` `counters/workOrders.next`:
+   while the bridge runs, the new functions number jobs from the old
+   counter, so both apps share one sequence (a second counter gave WO-1003
+   twice on 5 Dec and the bridge copied one job over the other).
 5. A week later, delete `tsl-app` and the bridge code.
 
 ## Clean-up in `(default)` (optional)

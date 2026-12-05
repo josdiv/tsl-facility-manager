@@ -137,6 +137,10 @@ class UserProfile extends Equatable {
 /// Clients pick their own facility; the admin assigns staff and supervisors.
 bool canChooseFacility(AppRole role) => role == AppRole.client;
 
+/// Clients keep their own name and phone. Staff and supervisors' details are
+/// kept in the dashboard by their administrator.
+bool canEditDetails(AppRole role) => role == AppRole.client;
+
 const sampleProfiles = {
   AppRole.client: UserProfile(
     uid: 'daniel',

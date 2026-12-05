@@ -159,10 +159,19 @@ void main() {
       expect(
         workOrderFromDoc('x', {
           ...base,
-          'createdBy': 'Supervisor',
           'reportedByName': 'Grace',
         })!.submittedBy,
         'Grace',
+      );
+      // Raised in app 1.0 by a supervisor, before reporters were named.
+      expect(
+        workOrderFromDoc('x', {
+          ...base,
+          'clientId': '',
+          'source': 'app',
+          'supervisorName': 'Sarah',
+        })!.submittedBy,
+        'Sarah',
       );
       expect(workOrderFromDoc('x', base)!.submittedBy, 'Admin dashboard');
     });

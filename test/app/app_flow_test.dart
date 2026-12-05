@@ -635,16 +635,21 @@ void main() {
         expect(find.byType(DropdownButtonFormField<String>), findsNothing);
         expect(find.text('Marina Towers, Lagos'), findsOneWidget);
         expect(
-          find.text('Your facility is assigned by your administrator.'),
+          find.text(
+            'Your details and facility are kept by your administrator.',
+          ),
           findsOneWidget,
         );
+        // Name and phone are kept in the dashboard.
+        expect(find.text('Save changes'), findsNothing);
+        expect(find.widgetWithText(TextFormField, 'Phone'), findsNothing);
         expect(find.text('Message support'), findsOneWidget);
         expect(find.text('Sign out'), findsOneWidget);
       });
     }
 
     testWidgets('an edited name updates the avatar everywhere', (tester) async {
-      await openProfile(tester, AppRoutes.staffHome);
+      await openProfile(tester, AppRoutes.clientHome);
       await enterField(tester, 'Name', 'Grace Eze');
       await tapText(tester, 'Save changes');
       expect(find.text('GE'), findsWidgets);
@@ -652,11 +657,11 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.text('GE'), findsOneWidget);
-      expect(find.text('EO'), findsNothing);
+      expect(find.text('DC'), findsNothing);
     });
 
     testWidgets('name and phone are validated', (tester) async {
-      await openProfile(tester, AppRoutes.staffHome);
+      await openProfile(tester, AppRoutes.clientHome);
       await enterField(tester, 'Name', '');
       await enterField(tester, 'Phone', '12ab');
       await tapText(tester, 'Save changes');

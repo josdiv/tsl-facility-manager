@@ -180,3 +180,39 @@ export async function nextWorkOrderRef(tx: FirebaseFirestore.Transaction, start 
   }
   throw new HttpsError('internal', 'Couldn’t number the job. Please try again.');
 }
+
+/** Whether the bridge to the old app database is still running. */
+export const bridgeRunning = () => process.env.BRIDGE_ENABLED === 'true';
+
+/**
+ * While the bridge runs, app 1.0.x still numbers jobs from the old
+ * database's counter (tsl-app counters/workOrders), and the bridge copies
+ * jobs both ways by number. Numbering from a second counter here would hand
+ * out the same numbers twice, and the bridge would copy one job over the
+ * other. So until the switch-over, numbers come from that same counter,
+ * skipping any number used in either database. Reserved in its own
+ * transaction, before the job is written; a failed report leaves a gap.
+ */
+export async function reserveSharedWorkOrderRef(): Promise<string> {
+  const old = getFirestore('tsl-app');
+  const counter = old.doc('counters/workOrders');
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const ref = await old.runTransaction(async (tx) => {
+      let next = ((await tx.get(counter)).data()?.next as number | undefined) ?? 1001;
+      for (let tries = 0; tries < 50; tries++, next++) {
+        const candidate = `WO-${next}`;
+        const [mine, theirs] = await Promise.all([
+          tx.get(old.collection('workOrders').where('ref', '==', candidate).limit(1)),
+          db.doc(`work_order/${candidate}`).get(),
+        ]);
+        if (mine.empty && !theirs.exists) {
+          tx.set(counter, { next: next + 1 }, { merge: true });
+          return candidate;
+        }
+      }
+      return null;
+    });
+    if (ref) return ref;
+  }
+  throw new HttpsError('internal', 'Couldn’t number the job. Please try again.');
+}

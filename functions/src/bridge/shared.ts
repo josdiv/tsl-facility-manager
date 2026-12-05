@@ -129,6 +129,10 @@ export const pushEventToAdmin = onDocumentCreated(
   async (event) => {
     const e = event.data?.data();
     if (!enabled() || !e) return;
+    // Entries for changes that came from the dashboard (or, since 1.1.0, from
+    // the app working in the dashboard's database) are already in its
+    // history; copying them back would list each change twice.
+    if (e.actorId === 'admin-sync') return;
     const order = (await db.doc(`workOrders/${event.params.id}`).get()).data();
     if (!order?.ref) return;
     const c = toAdminStatus(event.params.eventId, e, order.ref, await photoLinks(e.photos));

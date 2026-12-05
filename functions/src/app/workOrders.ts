@@ -12,8 +12,8 @@ import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/fire
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { readPosition, requireOnSite } from '../geofence';
 import {
-  Caller, caller, db, FINISHED, idOrNull, lagosParts, nextWorkOrderRef, optionalText, photoFields,
-  photoLinks, profiles, REGION, requireOnShift, ROLE_LABEL, serverTime, Status, text,
+  bridgeRunning, Caller, caller, db, FINISHED, idOrNull, lagosParts, nextWorkOrderRef, optionalText, photoFields,
+  photoLinks, profiles, REGION, reserveSharedWorkOrderRef, requireOnShift, ROLE_LABEL, serverTime, Status, text,
 } from './base';
 import { Notice, notify, reviewersOf } from './notify';
 
@@ -93,6 +93,7 @@ export const reportIssue = onCall({ region: REGION }, async (request) => {
   }
   const assignedTo = bySupervisor ? idOrNull(data.assignedToId) : null;
   const attachments = await photoLinks(data.photos, locationId, uploadId, 'report', 4);
+  const shared = bridgeRunning() ? await reserveSharedWorkOrderRef() : null;
 
   return db.runTransaction(async (tx) => {
     const repeat = await tx.get(db.collection('work_order').where('appUploadId', '==', uploadId).limit(1));
@@ -141,7 +142,10 @@ export const reportIssue = onCall({ region: REGION }, async (request) => {
     if (!geo) throw new HttpsError('failed-precondition', 'no-site-position');
     const distanceM = requireOnSite(geo, geo.radiusM, position, data.position?.isMocked);
 
-    const ref = await nextWorkOrderRef(tx);
+    const ref = shared ?? await nextWorkOrderRef(tx);
+    if (shared && (await tx.get(db.doc(`work_order/${shared}`))).exists) {
+      throw new HttpsError('aborted', 'Please try again.');
+    }
     const now = Timestamp.now();
     const due = Timestamp.fromMillis(now.toMillis() + DAY_MS);
     const dueParts = lagosParts(due);
