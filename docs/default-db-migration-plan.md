@@ -211,7 +211,7 @@ only remove them if you agree.
 |---|---|---|
 | 1 | This plan | done |
 | 2 | Security rules for `(default)`, with tests (`firestore.default.rules`, 32 tests) | done 5 Dec |
-| 3 | Cloud Functions on `(default)`: reporting, job progress, clock-in/out, parts, notifications, sign-in sync, `app_profiles` | 3–4 days |
+| 3 | Cloud Functions on `(default)` (`functions/src/app`, deployed as `app-…`): reporting, job progress, clock-in/out, parts, notifications, sign-in sync, `app_profiles`. 10 unit tests, 22 end-to-end checks (`tool/default_smoke.sh`) | done 5 Dec, not deployed |
 | 4 | App data layer on `(default)`, minimum version check | 3–4 days |
 | 5 | Phone testing with the dashboard | 1–2 days |
 | 6 | 1.1.0 to both stores, then switch-over | store review, then 1 day |

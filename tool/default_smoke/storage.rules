@@ -1,0 +1,5 @@
+rules_version = '2';
+// Emulator only (tool/default_smoke.sh). The Storage emulator applies rules
+// when the server makes a download link, which live Firebase doesn't, so
+// reads are open here. The real rules are storage.rules at the repo root.
+service firebase.storage { match /b/{bucket}/o { match /{all=**} { allow read: if true; allow write: if false; } } }

@@ -2,6 +2,8 @@
  * Cloud Functions for TSL Facility Manager. The data contract is in
  * docs/firestore-schema.md ("Cloud Functions").
  */
+/** The app on the dashboard's database (app-…). */
+export * as app from './app';
 export { createClientAccount, createUser, deleteMyAccount, sendEmailCode, verifyEmailCode } from './auth';
 export { clockIn, clockOut } from './attendance';
 export {

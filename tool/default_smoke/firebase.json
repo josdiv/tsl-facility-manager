@@ -1,0 +1,15 @@
+{
+  "functions": [{ "source": "../../functions", "codebase": "default" }],
+  "firestore": { "rules": "firestore.rules" },
+  "storage": { "rules": "storage.rules" },
+  "emulators": {
+    "auth": { "port": 9098 },
+    "firestore": { "port": 8086 },
+    "storage": { "port": 9198 },
+    "functions": { "port": 5001 },
+    "hub": { "port": 4411 },
+    "logging": { "port": 4511 },
+    "ui": { "enabled": false },
+    "singleProjectMode": true
+  }
+}
