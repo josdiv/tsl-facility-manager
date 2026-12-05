@@ -40,7 +40,7 @@ upload needs a higher build number.
 | `upload ipa:<path>` | Upload an existing IPA |
 | `increment_build` | Bump the build number |
 | `certificates` | Create/fetch distribution cert + App Store profile (manual signing only) |
-| `submit build:<N>` | Submit a processed build for review |
+| `submit build:<N>` | Submit a processed build for review, released automatically on approval (`manual:true` holds it for a manual release) |
 
 ## Signing
 

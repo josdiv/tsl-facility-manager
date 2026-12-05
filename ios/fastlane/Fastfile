@@ -261,6 +261,10 @@ platform :ios do
       skip_metadata: true,
       skip_screenshots: true,
       submit_for_review: true,
+      # Released as soon as Apple approves it. `submit build:<N> manual:true`
+      # holds it for a manual release instead (1.1.0 waited for Play, so
+      # both stores and the database switch-over went live together).
+      automatic_release: options[:manual].to_s != "true",
       force: true,
       precheck_include_in_app_purchases: false,
       submission_information: {
